@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   publish:
-    if: github.repository == 'MohsenNBI/ClipRewind' && github.event.before == 'c767c83ebd3929ec0d6e5c3b6bed0dfc38bc1fce'
+    if: github.repository == 'MohsenNBI/ClipRewind' && github.event.before == '87440d335dbc22d0c12179266f707d368a808ee9'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -18,7 +18,7 @@ jobs:
           SOURCE: c767c83ebd3929ec0d6e5c3b6bed0dfc38bc1fce
         run: |
           set -euo pipefail
-          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/downloads/ClipRewind-1.5.zip?ref=$SOURCE" > ClipRewind-1.5.zip
+          gh api "repos/$GH_REPO/git/blobs/021d01ff63824619eddef033b3cbb8e7e591866a" --jq '.content' | base64 --decode > ClipRewind-1.5.zip
           echo '9332b38f56434dff232c48ecef7d14a41a54e4aa30a43d8e5b8dfc85d48d73c9  ClipRewind-1.5.zip' > SHA256SUMS
           sha256sum --check SHA256SUMS
           unzip -tq ClipRewind-1.5.zip
