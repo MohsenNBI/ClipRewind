@@ -1,0 +1,27 @@
+name: Publish ClipRewind 1.5
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.5.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MohsenNBI/ClipRewind' && github.event.before == 'c767c83ebd3929ec0d6e5c3b6bed0dfc38bc1fce'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the Windows package and publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: MohsenNBI/ClipRewind
+          SOURCE: c767c83ebd3929ec0d6e5c3b6bed0dfc38bc1fce
+        run: |
+          set -euo pipefail
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/downloads/ClipRewind-1.5.zip?ref=$SOURCE" > ClipRewind-1.5.zip
+          echo '9332b38f56434dff232c48ecef7d14a41a54e4aa30a43d8e5b8dfc85d48d73c9  ClipRewind-1.5.zip' > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          unzip -tq ClipRewind-1.5.zip
+          gh release create v1.5 ClipRewind-1.5.zip SHA256SUMS --target "$SOURCE" --title "ClipRewind 1.5" --notes "Windows x64 · Persian and English. Filters now open under their buttons in both themes. Tray clicks bypass the quick-paste timer. Exit any older instance before launching ClipRewind.exe. Users of the earlier 5.0 build should install this package manually."
+          gh release download v1.5 --pattern 'ClipRewind-1.5.zip' --dir verify
+          cmp ClipRewind-1.5.zip verify/ClipRewind-1.5.zip
