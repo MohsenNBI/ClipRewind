@@ -1,0 +1,14 @@
+/Source/bin/
+/Source/*.exe
+/Source/*.pdb
+/Source/*.png
+/Source/*.ico
+/Source/test.log
+/ClipRewind.exe
+/ClipRewind.ico
+/Gesture.dll
+/Fonts/
+*.clip
+*.clip.meta
+vault.key*
+options.xml
