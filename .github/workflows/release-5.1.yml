@@ -1,0 +1,28 @@
+name: Publish ClipRewind 5.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-5.1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MohsenNBI/ClipRewind' && github.event.before == 'f073dcd656db3d982d80e193c6ca3e2f32fe16d9'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the Windows package and publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: MohsenNBI/ClipRewind
+          SOURCE: f073dcd656db3d982d80e193c6ca3e2f32fe16d9
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/blobs/1351328d01b214ddd45d7f2548484c159f10be40" --jq '.content' | base64 --decode > ClipRewind-5.1.zip
+          echo '75537ba10abb80d3e71a7def862c49d38398e5e993023ac783fee64bcd732f0c  ClipRewind-5.1.zip' > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          unzip -tq ClipRewind-5.1.zip
+          gh release create v5.1 ClipRewind-5.1.zip SHA256SUMS --target "$SOURCE" --title "ClipRewind 5.1" --latest --notes "Quick Paste recovers after an interrupted right-click, a Windows session change or a lost mouse listener. Hold right-click again to start a fresh selection. Update from 1.5 or 5.0 using Check for updates in the tray menu. For manual installation, exit the previous version and extract the full ZIP. Windows x64 · Persian and English."
+          gh release download v5.1 --pattern 'ClipRewind-5.1.zip' --dir verify
+          cmp ClipRewind-5.1.zip verify/ClipRewind-5.1.zip
+          gh api "repos/$GH_REPO/releases/latest" | jq -e ' .tag_name == "v5.1" and any(.assets[]; .name == "ClipRewind-5.1.zip" and .digest == "sha256:75537ba10abb80d3e71a7def862c49d38398e5e993023ac783fee64bcd732f0c")'
