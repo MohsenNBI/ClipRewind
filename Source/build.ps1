@@ -16,6 +16,7 @@ $fx="$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 if($LASTEXITCODE){throw 'C#'}
 if($args -contains 'test'){
 rustc --test gesture.rs -o gesture_test.exe
+if($LASTEXITCODE){throw 'Rust test build'}
 & .\gesture_test.exe
 if($LASTEXITCODE){throw 'Rust test'}
 $proc=Start-Process -WindowStyle Hidden .\bin\ClipRewind.exe -ArgumentList '--test' -Wait -PassThru

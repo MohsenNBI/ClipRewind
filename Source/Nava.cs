@@ -23,9 +23,9 @@ using System.Text;
 using System.Collections.Specialized;
 using System.Windows.Markup;
 
-[assembly:System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.5.0.0")]
-[assembly:System.Reflection.AssemblyInformationalVersion("1.5")]
+[assembly:System.Reflection.AssemblyVersion("5.1.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("5.1.0.0")]
+[assembly:System.Reflection.AssemblyInformationalVersion("5.1")]
 [assembly:System.Reflection.AssemblyProduct("ClipRewind")]
 public class Options {
  public bool Light,English,Paused,Startup;
@@ -150,6 +150,20 @@ partial class Nava:Window {
  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window,int attr,ref int value,int length);
  [DllImport("Gesture.dll")] static extern void gesture_listen(IntPtr h);
  [DllImport("Gesture.dll")] static extern void configure(uint ms);
+ [DllImport("Gesture.dll")] static extern void gesture_repair();
+ [DllImport("Gesture.dll")] static extern int gesture_active(uint generation);
+ [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr window,uint flags);
+ [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr window);
+ HwndSourceHook messageHook;
+ bool sessionEvents;
+ volatile bool stopListener;
+ void Listen(){
+ while(!stopListener){
+ gesture_listen(hwnd);
+ if(stopListener)return;
+ Thread.Sleep(1500);
+ }
+ }
  [DllImport("user32")] static extern bool AddClipboardFormatListener(IntPtr h);
  [DllImport("user32")] static extern uint GetClipboardSequenceNumber();
  [DllImport("user32")] static extern IntPtr GetForegroundWindow();
@@ -944,13 +958,24 @@ partial class Nava:Window {
  int start=Math.Max(0,Math.Min(quick.Count-rows.Count,quickStart-steps*3));
  if(start==quickStart)return;quickStart=start;PaintQuick();
  }
+ void DismissQuick(){
+ var old=popup;popup=null;quick=null;
+ rows.Clear();quickChips.Clear();quickLabels.Clear();hovered=-1;
+ if(old!=null)old.Close();
+ }
+ void ResetQuick(){
+ ++pasteRequest;
+ DismissQuick();
+ gesture_repair();
+ }
  Entry ReleaseQuick(int x,int y){
  if(popup==null)return null;
- int i=Hit(x,y);Entry chosen=i<0?null:quick[quickStart+i];
- popup.Close();popup=null;quick=null;rows.Clear();quickChips.Clear();quickLabels.Clear();return chosen;
+ try{
+ int i=Hit(x,y);return i<0?null:quick[quickStart+i];
+ }finally{DismissQuick();}
  }
  void OpenQuick(IntPtr dest){
- if(popup!=null){popup.Close();popup=null;}if(history.Count==0)return;
+ DismissQuick();if(history.Count==0)return;
  target=dest;targetFocus=FocusOf(dest);System.Drawing.Point pt;GetCursorPos(out pt);
  var area=F.Screen.FromPoint(pt).WorkingArea;
  var scale=HwndSource.FromHwnd(hwnd).CompositionTarget.TransformToDevice.M11;
@@ -968,7 +993,7 @@ partial class Nava:Window {
  var quickPanel=Edge(p,"#0B0A11",9,17,"#6135A0");quickPanel.FlowDirection=FlowDirection;
  popup=new Window{Opacity=test?0:1,ShowActivated=false,ShowInTaskbar=false,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,Topmost=true,AllowsTransparency=false,Background=B("#0B0A11"),SizeToContent=SizeToContent.Height,Width=Math.Min(390,area.Width/scale),Content=quickPanel,FlowDirection=FlowDirection.LeftToRight,FontFamily=FontFamily};
  var h=new WindowInteropHelper(popup).EnsureHandle();SetWindowLong(h,-20,GetWindowLong(h,-20)|0x08000080);
- if(Shield(h)==0){popup.Close();popup=null;quick=null;rows.Clear();PrivacyWarning();return;}
+ if(Shield(h)==0){ResetQuick();PrivacyWarning();return;}
  popup.Show();popup.UpdateLayout();
  int w=(int)Math.Ceiling(popup.ActualWidth*scale),ht=(int)Math.Ceiling(popup.ActualHeight*scale);
  int left=pt.X+12+w<=area.Right?pt.X+12:pt.X-w-12;
@@ -976,15 +1001,31 @@ partial class Nava:Window {
  var menu=popup;
  MouseEventHandler moved=delegate(object sender,MouseEventArgs e){if(popup==menu){var pos=menu.PointToScreen(e.GetPosition(menu));Highlight(Hit((int)pos.X,(int)pos.Y));}};
  menu.MouseMove+=moved;menu.MouseLeave+=delegate{if(popup==menu)Highlight(-1);};
- menu.Closed+=delegate{menu.MouseMove-=moved;};
+ menu.Closed+=delegate{menu.MouseMove-=moved;if(popup==menu){popup=null;ResetQuick();}};
  }
  int Hit(int x,int y){return rows.FindIndex(b=>new Rect(b.RenderSize).Contains(b.PointFromScreen(new Point(x,y))));}
  IntPtr Msg(IntPtr h,int m,IntPtr w,IntPtr l,ref bool handled){
  if(m==0x31D){tries=0;retry.Stop();Dispatcher.BeginInvoke(new Action(Capture));}
- if(m==0x8100&&o.Delay>0)OpenQuick(w);
+ // Cancel any old destination on suspend, resume, session changes and display changes.
+ if((m==0x218&&(w.ToInt64()==4||w.ToInt64()==7||w.ToInt64()==18))||m==0x2B1||m==0x7E){
+ ResetQuick();
+ }
+ if(m>=0x8100&&m<=0x8105){
+ try{
+ if(m==0x8100&&o.Delay>0&&gesture_active(unchecked((uint)l.ToInt64()))!=0){
+ ++pasteRequest;
+ OpenQuick(w);
+ }
  if(m==0x8103)Wheel((int)l);
  if(m==0x8101&&popup!=null)FinishQuick(unchecked((int)w.ToInt64()),unchecked((int)l.ToInt64()));
- if(m==0x8102){hookError=true;Nav();}
+ if(m==0x8104)DismissQuick();
+ if(m==0x8102||m==0x8105){
+ hookError=m==0x8102;
+ if(hookError)DismissQuick();
+ Nav();
+ }
+ }catch(Exception){ResetQuick();Tell(L("منوی سریع دوباره آماده می‌شود. یک بار دیگر امتحان کنید.","Quick paste is restarting. Try again."));}
+ }
  return IntPtr.Zero;}
  static void RemoveOldStartup(RegistryKey k){
  foreach(var old in new[]{"NavaClip","ClipTrail"}){
@@ -1010,13 +1051,14 @@ partial class Nava:Window {
  k.SetValue("ClipRewind","\""+exe+"\" --tray");
  RemoveOldStartup(k);}
  }}catch{Tell(L("تنظیم اجرای خودکار را بررسی کنید","Check startup settings"));}
- HwndSource.FromHwnd(hwnd).AddHook(Msg);ThemeWindow();
+ messageHook=Msg;HwndSource.FromHwnd(hwnd).AddHook(messageHook);sessionEvents=WTSRegisterSessionNotification(hwnd,0);ThemeWindow();
  retry.Tick+=delegate{Capture();};
  if(!AddClipboardFormatListener(hwnd))throw new Exception(L("ثبت کلیپ‌بورد ممکن نشد","Clipboard listener failed"));
  tray=new TrayHost(exe,TrayLabels(),!o.English,command=>Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(()=>TrayCommand(command))));
  StateChanged+=delegate{if(WindowState==WindowState.Minimized)Hide();};
- Closed+=delegate{StopAudio();tray.Dispose();Application.Current.Shutdown();};
- configure((uint)(history.Count==0?0:o.Delay));new Thread(()=>gesture_listen(hwnd)){IsBackground=true}.Start();
+ Closing+=delegate{if(exiting&&sessionEvents){WTSUnRegisterSessionNotification(hwnd);sessionEvents=false;}};
+ Closed+=delegate{stopListener=true;configure(0);DismissQuick();StopAudio();tray.Dispose();Application.Current.Shutdown();};
+ configure((uint)(history.Count==0?0:o.Delay));new Thread(Listen){IsBackground=true,Name="ClipRewind quick paste"}.Start();
  }
  static void Assert(bool ok,[System.Runtime.CompilerServices.CallerLineNumber] int line=0){if(!ok)throw new Exception("Check failed at line "+line);}
 
@@ -1036,7 +1078,7 @@ partial class Nava:Window {
  if(o==null)o=new Options();
  if(o.Sound<0||o.Sound>Custom||(o.Sound==Custom&&String.IsNullOrWhiteSpace(o.AudioFile)))o.Sound=1;
  if(o.Limit<=0)o.Limit=10000;
- if(o.Delay<0)o.Delay=450;
+ if(o.Delay<0||o.Delay>1000)o.Delay=450;
  }
  void TestFilters(Action<string> render){
  foreach(bool english in new[]{false,true})foreach(bool light in new[]{false,true})foreach(bool dates in new[]{true,false}){
@@ -1137,6 +1179,19 @@ partial class Nava:Window {
  if(verified)Assert(quickProtection!=0);
  uint mainActual;Assert(GetWindowDisplayAffinity(hwnd,out mainActual)&&mainActual!=0);
  Assert(rows.Count==4);
+ bool consumed=false;
+ Msg(hwnd,0x8104,IntPtr.Zero,IntPtr.Zero,ref consumed);
+ Assert(popup==null&&quick==null&&rows.Count==0);
+ Msg(hwnd,0x8100,IntPtr.Zero,new IntPtr(98),ref consumed);
+ Assert(popup==null);
+ foreach(int message in new[]{0x218,0x2B1,0x7E}){
+ OpenQuick(IntPtr.Zero);int before=pasteRequest;
+ Msg(hwnd,message,new IntPtr(7),IntPtr.Zero,ref consumed);
+ Assert(popup==null&&rows.Count==0&&pasteRequest>before);
+ }
+ Msg(hwnd,0x8102,IntPtr.Zero,IntPtr.Zero,ref consumed);Assert(hookError);
+ Msg(hwnd,0x8105,IntPtr.Zero,IntPtr.Zero,ref consumed);Assert(!hookError);
+ OpenQuick(IntPtr.Zero);Assert(rows.Count==4);
  var point=rows[1].PointToScreen(new Point(30,20));Assert(Hit((int)point.X,(int)point.Y)==1);popup.Close();popup=null;
  for(int i=0;i<41;i++)history.Add(new Entry{Time=DateTime.UtcNow.AddDays(-i-1),Kind=0,Title=i<4?new[]{"جلسهٔ شنبه ساعت ۱۰","Design review at 10:30","۱۲۳ • یادداشت‌های پروژه","2026 — Release notes"}[i]:"item "+i});
  OpenQuick(IntPtr.Zero);popup.UpdateLayout();
@@ -1190,7 +1245,7 @@ partial class Nava:Window {
  OpenQuick(IntPtr.Zero);Assert(quick[0].Id==chosen.Id);ReleaseQuick(-50000,-50000);
  }
  Assert(!File.ReadAllText(prefs).Contains("<Font>")&&!File.ReadAllText(prefs).Contains("<Size>"));o.Limit=1;Trim();Assert(history.Count==2);foreach(var c in history.ToArray())RemoveEntry(c);
- Opacity=0;ShowInTaskbar=false;ShowActivated=false;Show();Assert(IsVisible);Close();Assert(!IsVisible&&new WindowInteropHelper(this).Handle!=IntPtr.Zero);File.Delete(prefs);Directory.Delete(Dir);File.WriteAllText(log,"Window affinity main="+protection+" quick="+quickProtection+" verified="+verified+"\nPASS: independent tray dispatcher, native tray menus, anchored filters in both languages and themes, calendar selection, Persian and Gregorian dates, boundaries, multiple filters, privacy flags, legacy data, clipboard formats, duplicate, encrypted reload, pins, search, trim, UI, quick menu hit test, key derivation and tamper detection, legacy font ignored, fixed fonts and size, mixed RTL/LTR, thumbnail, stable hover, title bar colors, 45 list rows and scroll to end, 15 WAVs, custom WAV selection and reload, wheel and release to last entry, cancel, shell continuity, Dastkhat loaded, theme switch, contacts, close-to-tray, scrolled release to native edit, pinned first on reopen and reload");
+ Opacity=0;ShowInTaskbar=false;ShowActivated=false;Show();Assert(IsVisible);Close();Assert(!IsVisible&&new WindowInteropHelper(this).Handle!=IntPtr.Zero);File.Delete(prefs);Directory.Delete(Dir);File.WriteAllText(log,"Window affinity main="+protection+" quick="+quickProtection+" verified="+verified+"\nPASS: quick menu recovery, stale open rejection, session/display/resume reset, independent tray dispatcher, native tray menus, anchored filters in both languages and themes, calendar selection, Persian and Gregorian dates, boundaries, multiple filters, privacy flags, legacy data, clipboard formats, duplicate, encrypted reload, pins, search, trim, UI, quick menu hit test, key derivation and tamper detection, legacy font ignored, fixed fonts and size, mixed RTL/LTR, thumbnail, stable hover, title bar colors, 45 list rows and scroll to end, 15 WAVs, custom WAV selection and reload, wheel and release to last entry, cancel, shell continuity, Dastkhat loaded, theme switch, contacts, close-to-tray, scrolled release to native edit, pinned first on reopen and reload");
  }
  [STAThread] static int Main(string[] args){
 #if ICON_BUILD

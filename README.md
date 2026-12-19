@@ -8,7 +8,7 @@
 
 ClipRewind keeps your clipboard history on your PC. Hold the right mouse button to pick and paste an earlier copy. Available in Persian and English for **Windows 10 and 11 (x64)**.
 
-[Download ClipRewind 1.5 for Windows](https://github.com/MohsenNBI/ClipRewind/raw/main/downloads/ClipRewind-1.5.zip) · [SHA-256](downloads/SHA256SUMS) · [راهنمای فارسی](Guide.txt)
+[Download ClipRewind 5.1 for Windows](https://github.com/MohsenNBI/ClipRewind/raw/main/downloads/ClipRewind-5.1.zip) · [SHA-256](downloads/SHA256SUMS) · [راهنمای فارسی](Guide.txt)
 
 <div dir="rtl">
 
@@ -46,11 +46,13 @@ Click in the destination field, then hold the right mouse button for about half 
 
 ![انتخاب تاریخ در حالت شب](docs/fa-night-dates.png)
 
-## What's new in 1.5
+## What's new in 5.1
 
-- Date and content filters open below their buttons, with keyboard navigation, a visible selection mark and colors matched to the active theme.
-- Right-clicks in the Windows notification area bypass the quick-paste delay. A dedicated message loop handles the tray menu while the history window is busy.
-- If you used an earlier build numbered 5.0, install this 1.5 package manually once. Its version number is lower, so the older updater will skip it.
+اگر هنگام باز بودن منو، ویندوز رها شدن دکمه را به برنامه اطلاع ندهد، با نگه داشتن دوبارهٔ کلیک راست می‌توانید فهرست را باز کنید. برای ارتقا از نسخه‌های ۱٫۵ و ۵٫۰، روی آیکون برنامه کنار ساعت راست‌کلیک کنید و «بررسی به‌روزرسانی» و سپس «نصب آپدیت» را بزنید.
+
+- Holding right-click again clears an interrupted gesture. A stale menu closes without pasting.
+- Quick Paste now reconnects to the mouse after sleep, session changes or missed mouse events.
+- Both 1.5 and 5.0 can update to 5.1 from the system tray.
 
 ![Content filters in light mode](docs/en-day-types.png)
 
@@ -78,6 +80,6 @@ Tests use temporary history and synthetic clipboard data. To build and package a
 .\Source\release.ps1
 ~~~
 
-The release script places the ZIP beside the project directory. GitHub releases should use a matching tag and asset, for example **v1.5** and **ClipRewind-1.5.zip**.
+The release script places the ZIP beside the project directory. GitHub releases should use a matching tag and asset, for example **v5.1** and **ClipRewind-5.1.zip**.
 
 [Dastkhat](https://github.com/dastyar-io/dastkhat-font) font files are distributed under the [SIL Open Font License](Source/Fonts/OFL.txt).
