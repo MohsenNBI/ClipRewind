@@ -23,9 +23,9 @@ using System.Text;
 using System.Collections.Specialized;
 using System.Windows.Markup;
 
-[assembly:System.Reflection.AssemblyVersion("5.1.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("5.1.0.0")]
-[assembly:System.Reflection.AssemblyInformationalVersion("5.1")]
+[assembly:System.Reflection.AssemblyVersion("5.2.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("5.2.0.0")]
+[assembly:System.Reflection.AssemblyInformationalVersion("5.2")]
 [assembly:System.Reflection.AssemblyProduct("ClipRewind")]
 public class Options {
  public bool Light,English,Paused,Startup;
@@ -91,6 +91,7 @@ static class Vault {
 }
 class Entry {
  public string Id,Title,LegacyId;
+ public string SearchTitle;
  public int Kind;
  public DateTime Time;
  public bool Pin;
@@ -206,7 +207,7 @@ partial class Nava:Window {
  if(failed>0)Tell(L("خطا در خواندن موارد","Unreadable entries")+" "+failed);
  }
  void RemoveEntry(Entry x){thumbs.Remove(x.Id);File.Delete(x.PathName);File.Delete(x.PathName+".meta");history.Remove(x);}
- void Trim(){foreach(var x in history.Where(c=>!c.Pin).Skip(o.Limit).ToArray())RemoveEntry(x);}
+ void Trim(){if(history.Count<=o.Limit)return;foreach(var x in history.Where(c=>!c.Pin).Skip(o.Limit).ToArray())RemoveEntry(x);}
  void Add(Entry x,byte[] b){
  var old=history.FirstOrDefault(y=>y.Id==x.Id||(x.LegacyId!=null&&y.Id==x.LegacyId));
  if(old!=null){x.Id=old.Id;x.Pin=old.Pin;}
@@ -219,7 +220,7 @@ partial class Nava:Window {
  var d=Clipboard.GetDataObject();if(d==null)return;
  if(d.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing")||d.GetDataPresent("Clipboard Viewer Ignore")||d.GetDataPresent("CanIncludeInClipboardHistory")&&Excluded(d))return;
  byte[] bytes;var x=Entry.Parse(d,out bytes);if(x==null)return;
- last=GetClipboardSequenceNumber();Add(x,bytes);Play();if(IsVisible){if(settings||about)Nav();else Refresh();}
+ last=GetClipboardSequenceNumber();Add(x,bytes);Play();if(IsVisible){if(settings||about)Nav();else Refresh(pageIndex>0);}
  }catch(Exception e){if(++tries<6)retry.Start();else Tell(e.Message);}
  }
  bool Excluded(IDataObject d){
@@ -505,9 +506,16 @@ partial class Nava:Window {
  return new Border{Background=B(color),CornerRadius=new CornerRadius(radius),Child=child,Padding=new Thickness(pad)};}
  StackPanel Row(){return new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};}
  void Attach(DockPanel p,UIElement c,Dock d){DockPanel.SetDock(c,d);p.Children.Add(c);}
+ readonly Dictionary<string,ControlTemplate> buttonTemplates=new Dictionary<string,ControlTemplate>();
  Button Btn(string label,Action run,string color="Transparent",string fg=ink,string hint=null){
  var b=new Button{Content=label,Foreground=B(fg),Background=B(color),Cursor=Cursors.Hand,FontSize=BaseSize,Padding=new Thickness(13,8,13,8),Margin=new Thickness(2),ToolTip=hint};
- b.Template=(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border x:Name='box' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' CornerRadius='9' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter Property='Background' TargetName='box' Value='#332152'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter Property='Opacity' Value='.65'/></Trigger></ControlTemplate.Triggers></ControlTemplate>".Replace("#332152",fg=="#FFFFFF"?"#8247EC":Tone("#332152")));
+ string hover=fg=="#FFFFFF"?"#8247EC":Tone("#332152");
+ ControlTemplate template;
+ if(!buttonTemplates.TryGetValue(hover,out template)){
+ template=(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border x:Name='box' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' CornerRadius='9' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter Property='Background' TargetName='box' Value='#332152'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter Property='Opacity' Value='.65'/></Trigger></ControlTemplate.Triggers></ControlTemplate>".Replace("#332152",hover));
+ buttonTemplates[hover]=template;
+ }
+ b.Template=template;
  b.Click+=delegate{run();};return b;}
  Button Symbol(string glyph,string tip,Action run,string fg=muted){
  var b=Btn(glyph,run,"Transparent",fg,tip);b.FontFamily=new FontFamily("Segoe MDL2 Assets");b.FontSize=17;return b;}
@@ -656,11 +664,12 @@ partial class Nava:Window {
  Action change=delegate{query=search.Text;ph.Visibility=key.Visibility=query.Length==0?Visibility.Visible:Visibility.Collapsed;clear.Visibility=query.Length>0?Visibility.Visible:Visibility.Collapsed;};
  change();search.TextChanged+=delegate{
  change();searchDelay.Stop();
- if(test||history.Count<2000||query.Length==0)Refresh();else searchDelay.Start();
+ if(test||history.Count<=PageSize||query.Length==0)Refresh(false,false);else searchDelay.Start();
  };
  var br=Edge(bar,"#101016",4,14);search.GotKeyboardFocus+=delegate{br.BorderBrush=B(accent);};search.LostKeyboardFocus+=delegate{br.BorderBrush=B("#272630");};
  br.Margin=new Thickness(0,0,0,13);Attach(main,br,Dock.Top);
  AddFilters(main);
+ AddPager(main);
  historyView=new HistoryList(this);historyHost=Box(historyView,panel,0,0);timelineSurface=new Grid{ClipToBounds=false};timelineSurface.Children.Add(historyHost);
  timelineSurface.SizeChanged+=delegate{PlaceFilters();};main.Children.Add(timelineSurface);Refresh();mainHost.Child=main;
  }
@@ -700,10 +709,7 @@ partial class Nava:Window {
  return FlowDirection.LeftToRight;
  }
  readonly Dictionary<string,BitmapSource> thumbs=new Dictionary<string,BitmapSource>();
- BitmapSource Thumbnail(Entry e){
- BitmapSource image;
- if(e.Id==null)return null;
- if(thumbs.TryGetValue(e.Id,out image))return image;
+ static BitmapSource DecodeThumbnail(Entry e){
  try{
  var bytes=e.Bytes();
  using(var m=new MemoryStream(bytes)){
@@ -711,22 +717,53 @@ partial class Nava:Window {
  int w=System.Net.IPAddress.NetworkToHostOrder(BitConverter.ToInt32(bytes,16));
  int h=System.Net.IPAddress.NetworkToHostOrder(BitConverter.ToInt32(bytes,20));
  if(w>=h)im.DecodePixelWidth=Math.Min(256,w);else im.DecodePixelHeight=Math.Min(256,h);
- im.StreamSource=m;im.EndInit();im.Freeze();image=im;
+ im.StreamSource=m;im.EndInit();im.Freeze();return im;
  }
- if(thumbs.Count>=48)thumbs.Remove(thumbs.Keys.First());
- thumbs[e.Id]=image;return image;
  }catch{return null;}
  }
- Border EntryIcon(Entry x,bool small){
- var image=x.Kind==1?Thumbnail(x):null;
- if(image!=null){
- var b=Box(null,bg,0,small?6:8);b.Width=small?54:68;b.Height=small?32:43;
- b.Background=new ImageBrush(image){Stretch=Stretch.UniformToFill};b.FlowDirection=FlowDirection.LeftToRight;
- if(!small)b.Tag=new Image{Source=image,MaxWidth=256,MaxHeight=220,Stretch=Stretch.Uniform,FlowDirection=FlowDirection.LeftToRight};
- return b;
+ sealed class ThumbRequest{public Border Badge;public Entry Clip;public bool Small;}
+ readonly List<ThumbRequest> pendingThumbs=new List<ThumbRequest>();
+ bool decoding;
+ void ApplyImage(Border badge,BitmapSource image,bool small){
+ badge.Child=null;badge.Background=new ImageBrush(image){Stretch=Stretch.UniformToFill};
+ if(!small)badge.Tag=new Image{Source=image,MaxWidth=256,MaxHeight=220,Stretch=Stretch.Uniform,FlowDirection=FlowDirection.LeftToRight};
  }
+ // Only one file is decrypted/decoded at a time. Requests for the popup
+ // take priority over the main list. Never retain rows after unloading.
+ async void LoadThumbnails(){
+ if(decoding)return;
+ decoding=true;
+ try{
+ while(pendingThumbs.Count>0){
+ var request=pendingThumbs[0];pendingThumbs.RemoveAt(0);
+ if(!request.Badge.IsLoaded)continue;
+ var entry=request.Clip;
+ BitmapSource image;
+ if(!thumbs.TryGetValue(entry.Id,out image)){
+ image=await Task.Run(()=>DecodeThumbnail(entry));
+ if(image==null||exiting||!history.Contains(entry))continue;
+ if(thumbs.Count>=48)thumbs.Remove(thumbs.Keys.First());
+ thumbs[entry.Id]=image;
+ }
+ if(request.Badge.IsLoaded)ApplyImage(request.Badge,image,request.Small);
+ }
+ }finally{decoding=false;}
+ }
+ Border EntryIcon(Entry x,bool small){
  var glyph=G(Glyph(x.Kind),Tint(x.Kind),small?13:18);
- var chip=Box(glyph,Shade(x.Kind),0,small?7:10);chip.Width=chip.Height=small?24:39;return chip;
+ var chip=Box(glyph,Shade(x.Kind),0,small?7:10);chip.Width=chip.Height=small?24:39;
+ if(x.Kind!=1||x.Id==null)return chip;
+ chip.Width=small?54:68;chip.Height=small?32:43;chip.FlowDirection=FlowDirection.LeftToRight;
+ BitmapSource cached;
+ if(thumbs.TryGetValue(x.Id,out cached)){ApplyImage(chip,cached,small);return chip;}
+ var task=new ThumbRequest{Badge=chip,Clip=x,Small=small};
+ chip.Loaded+=delegate{
+ if(chip.Background is ImageBrush)return;
+ if(small)pendingThumbs.Insert(0,task);else pendingThumbs.Add(task);
+ LoadThumbnails();
+ };
+ chip.Unloaded+=delegate{pendingThumbs.Remove(task);};
+ return chip;
  }
  sealed class HistoryList:ListBox{
  readonly Nava app;
@@ -759,7 +796,7 @@ partial class Nava:Window {
  copy=Symbol("\uE8C8",L("کپی","Copy"),copyNow,"#FFFFFF");
  feedback.Tick+=delegate{feedback.Stop();copy.Content="\uE8C8";copy.ToolTip=L("کپی","Copy");copy.Background=Fade("#7925FF","#5511D8",65);};
  copy.Padding=new Thickness(9,7,9,7);copy.Background=Fade("#7925FF","#5511D8",65);copy.FontSize=15;
- var del=Symbol("\uE74D",L("حذف","Delete"),delegate{if(!x.Pin||Confirm(L("مورد سنجاق‌شده حذف شود؟","Delete pinned clip?"))){RemoveEntry(x);Refresh();Save();}});del.Padding=new Thickness(8,6,8,6);del.FontSize=15;
+ var del=Symbol("\uE74D",L("حذف","Delete"),delegate{if(!x.Pin||Confirm(L("مورد سنجاق‌شده حذف شود؟","Delete pinned clip?"))){RemoveEntry(x);Refresh(true);Save();}});del.Padding=new Thickness(8,6,8,6);del.FontSize=15;
 
  actions.Children.Add(pin);actions.Children.Add(del);actions.Children.Add(copy);Attach(d,actions,Dock.Right);
  var when=x.Time.ToLocalTime();var date=T(Num(when.ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture)),13,muted);
@@ -786,11 +823,13 @@ partial class Nava:Window {
  row.MouseEnter+=delegate{row.Background=over;};row.MouseLeave+=delegate{row.Background=idle;};
  return row;
  }
- void Refresh(bool keep=false){
- searchDelay.Stop();ClearPreview();Nav();UpdateFilters();string q=search.Text.Trim();
+ void Refresh(bool keep=false,bool updateNav=true){
+ searchDelay.Stop();ClearPreview();if(updateNav)Nav();UpdateFilters();string q=search.Text.Trim();
  var sv=FindScroll(historyView);
  double offset=sv==null||!keep?0:sv.VerticalOffset;
+ if(!keep)pageIndex=0;
  historyView.ItemsSource=MakeTimeline(DateTime.Today,q);
+ UpdatePager();
  if(sv!=null)sv.ScrollToVerticalOffset(offset);
  count.Text=ClipCount(matches.Count);
  if(matches.Count==0){
@@ -805,7 +844,10 @@ partial class Nava:Window {
  static ScrollViewer FindScroll(DependencyObject n){
  if(n is ScrollViewer)return (ScrollViewer)n;
  for(int i=0;i<VisualTreeHelper.GetChildrenCount(n);i++){var v=FindScroll(VisualTreeHelper.GetChild(n,i));if(v!=null)return v;}return null;}
- string Short(Entry x){return x.Title.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');}
+ string Short(Entry x){
+ var s=x.Title;
+ if(s.Length>240)s=s.Substring(0,char.IsHighSurrogate(s[239])?239:240)+"…";
+ return s.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');}
  bool Confirm(string s){return MessageBox.Show(this,s,"ClipRewind",MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes;}
  void Tell(string s){if(status!=null){status.Text=s;status.Visibility=String.IsNullOrEmpty(s)?Visibility.Collapsed:Visibility.Visible;}}
  void Toggle(){o.Paused=!o.Paused;Save();Build();TrayMenu();}
@@ -926,6 +968,7 @@ partial class Nava:Window {
  void Restore(){Show();WindowState=WindowState.Normal;Activate();if(!settings&&!about)Refresh();else Nav();}
  BitmapSource IconSource(){return TileBitmap(64);}
 
+ const int QuickLimit=20;
  int quickStart,wheelBalance;
  TextBlock quickRange;
  List<TextBlock> quickLabels=new List<TextBlock>();
@@ -951,6 +994,7 @@ partial class Nava:Window {
  chip.Child=EntryIcon(x,true);
  }
  quickRange.Text=Num(quickStart+1)+" – "+Num(quickStart+rows.Count)+" / "+Num(quick.Count);
+ if(history.Count>QuickLimit)quickRange.Text+=L(" مورد اخیر"," recent");
  }
  void Wheel(int delta){
  if(popup==null||rows.Count==0)return;
@@ -959,7 +1003,7 @@ partial class Nava:Window {
  if(start==quickStart)return;quickStart=start;PaintQuick();
  }
  void DismissQuick(){
- var old=popup;popup=null;quick=null;
+ var old=popup;popup=null;quick=null;quickRange=null;
  rows.Clear();quickChips.Clear();quickLabels.Clear();hovered=-1;
  if(old!=null)old.Close();
  }
@@ -983,16 +1027,18 @@ partial class Nava:Window {
  var header=new DockPanel{Margin=new Thickness(9,4,9,9)};
  quickRange=T("",12,muted);quickRange.FlowDirection=FlowDirection.LeftToRight;Attach(header,quickRange,Dock.Right);
  header.Children.Add(T(L("چسباندن سریع","Quick paste"),15,accent,true));p.Children.Add(header);
- quick=history.ToList();quickStart=wheelBalance=0;
+ quick=history.GetRange(0,Math.Min(QuickLimit,history.Count));quickStart=wheelBalance=0;
  int visible=Math.Min(quick.Count,Math.Max(1,Math.Min(8,(int)((area.Height/scale-100)/50))));
  for(int i=0;i<visible;i++){
  var d=new DockPanel();var chip=new Border{Margin=new Thickness(2,0,9,0),VerticalAlignment=VerticalAlignment.Center};quickChips.Add(chip);Attach(d,chip,Dock.Left);
  var label=T("",Math.Min(BaseSize,13));label.TextWrapping=TextWrapping.Wrap;label.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;label.LineHeight=17;label.MaxHeight=36;quickLabels.Add(label);d.Children.Add(label);
- var b=Box(d,"#15131F",5,10);b.Height=46;b.Margin=new Thickness(2);b.Background=quickIdle;rows.Add(b);p.Children.Add(b);}
+ var b=Box(d,"#15131F",5,0);b.Height=46;b.Margin=new Thickness(2);b.Background=quickIdle;rows.Add(b);p.Children.Add(b);}
  var hint=T(L("با چرخ ماوس بگردید و روی گزینه رها کنید","Scroll with the wheel and release to paste"),12,muted);hint.Margin=new Thickness(9,7,9,2);p.Children.Add(hint);PaintQuick();
- var quickPanel=Edge(p,"#0B0A11",9,17,"#6135A0");quickPanel.FlowDirection=FlowDirection;
+ var quickPanel=Edge(p,"#0B0A11",9,0,"#6135A0");quickPanel.FlowDirection=FlowDirection;
  popup=new Window{Opacity=test?0:1,ShowActivated=false,ShowInTaskbar=false,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,Topmost=true,AllowsTransparency=false,Background=B("#0B0A11"),SizeToContent=SizeToContent.Height,Width=Math.Min(390,area.Width/scale),Content=quickPanel,FlowDirection=FlowDirection.LeftToRight,FontFamily=FontFamily};
  var h=new WindowInteropHelper(popup).EnsureHandle();SetWindowLong(h,-20,GetWindowLong(h,-20)|0x08000080);
+ // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND on Windows 11.
+ int square=1;DwmSetWindowAttribute(h,33,ref square,sizeof(int));
  if(Shield(h)==0){ResetQuick();PrivacyWarning();return;}
  popup.Show();popup.UpdateLayout();
  int w=(int)Math.Ceiling(popup.ActualWidth*scale),ht=(int)Math.Ceiling(popup.ActualHeight*scale);
@@ -1133,6 +1179,16 @@ partial class Nava:Window {
  for(int j=0;j<4;j++)history[j].Time=savedTimes[j];
  Build();
  }
+ void WaitForThumbnail(){
+ var frame=new DispatcherFrame();int retries=0;
+ var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(10)};
+ timer.Tick+=delegate{
+ if(++retries<500&&!( ((Border)quickChips[1].Child).Background is ImageBrush))return;
+ timer.Stop();frame.Continue=false;
+ };
+ timer.Start();Dispatcher.PushFrame(frame);
+ Assert(((Border)quickChips[1].Child).Background is ImageBrush);
+ }
  void Test(){
  TestUpdates();TrayHost.CheckLoop(exe,TrayLabels());
  o=new Options{Sound=Custom,Limit=-1,Delay=-1};NormalizeOptions();Assert(o.Sound==1&&o.Limit==10000&&o.Delay==450);
@@ -1174,7 +1230,10 @@ partial class Nava:Window {
  uint protection=Shield(hwnd);if(protection==0)throw new Exception("Main window protection failed: "+Marshal.GetLastWin32Error());
  TestFilters(render);
  Assert(ChooseRange()&&fromDay==StartMonth(DateTime.Today)&&fromDay==toDay);
+ thumbs.Clear();
  OpenQuick(IntPtr.Zero);if(popup==null)throw new Exception("Quick protection failed");
+ WaitForThumbnail();
+ Assert(((Border)popup.Content).CornerRadius==new CornerRadius(0)&&rows.All(r=>r.CornerRadius==new CornerRadius(0)));
  uint quickProtection;bool verified=GetWindowDisplayAffinity(new WindowInteropHelper(popup).Handle,out quickProtection);
  if(verified)Assert(quickProtection!=0);
  uint mainActual;Assert(GetWindowDisplayAffinity(hwnd,out mainActual)&&mainActual!=0);
@@ -1204,15 +1263,15 @@ partial class Nava:Window {
  var view=(FrameworkElement)popup.Content;
  var bitmap=new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth),(int)Math.Ceiling(view.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(view);
  var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bitmap));using(var f=File.Create("quick.png"))enc.Save(f);
- int visible=rows.Count;Assert(visible<=8);
+ int visible=rows.Count;Assert(visible<=8&&quick.Count==QuickLimit&&quick.Last()==history[19]);
  Wheel(-60);Assert(quickStart==0);Wheel(-60);Assert(quickStart==3);Assert(quickLabels[0].FlowDirection==FlowDirection.RightToLeft&&quickLabels[2].FlowDirection==FlowDirection.LeftToRight);Wheel(-12000);Assert(quickStart==quick.Count-visible);
  Wheel(120);Assert(quickStart==quick.Count-visible-3);Wheel(-120);
  popup.UpdateLayout();
- Assert(quickLabels[visible-1].Text=="item 40");Assert(!(((Border)quickChips[1].Child).Background is ImageBrush));
+ Assert(quickLabels[visible-1].Text=="item 15");Assert(!(((Border)quickChips[1].Child).Background is ImageBrush));
  var lastPoint=rows[visible-1].PointToScreen(new Point(20,20));
- Assert(ReleaseQuick((int)lastPoint.X,(int)lastPoint.Y).Title=="item 40");
+ Assert(ReleaseQuick((int)lastPoint.X,(int)lastPoint.Y).Title=="item 15");
  OpenQuick(IntPtr.Zero);Assert(quickStart==0&&ReleaseQuick(-50000,-50000)==null);
- Refresh();Assert(historyView.Items.Count==45);
+ Refresh();Assert(historyView.Items.Count==PageSize&&matches.Count==45&&pager.Visibility==Visibility.Visible);
  var testRoot=(DockPanel)Content;testRoot.Measure(new Size(952,653));testRoot.Arrange(new Rect(0,0,952,653));testRoot.UpdateLayout();
  var rendered=(ListBoxItem)historyView.ItemContainerGenerator.ContainerFromIndex(1);
  var imageRow=(Border)rendered.Content;
@@ -1223,7 +1282,36 @@ partial class Nava:Window {
  imageRow.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=Mouse.MouseLeaveEvent});
  Assert(((SolidColorBrush)imageRow.Background).Color==C(panel));}
  var scroller=FindScroll(historyView);Assert(scroller!=null&&scroller.ScrollableHeight>0);scroller.ScrollToEnd();testRoot.UpdateLayout();
- Assert(historyView.ItemContainerGenerator.ContainerFromIndex(44)!=null);
+ Assert(historyView.ItemContainerGenerator.ContainerFromIndex(PageSize-1)!=null);
+ MovePage(1);testRoot.UpdateLayout();
+ Assert(historyView.Items.Count==15&&pageIndex==1&&!older.IsEnabled&&newer.IsEnabled);
+ Assert(((ClipRow)historyView.Items[0]).Clip==history[30]&&((ClipRow)historyView.Items[0]).Heading!=null);
+ Assert(((ClipRow)historyView.Items[14]).Clip==history[44]);
+ MovePage(-1);Assert(pageIndex==0);
+ for(int i=45;i<400;i++)history.Add(new Entry{Time=DateTime.UtcNow.AddDays(-i),Kind=0,Title="archive "+i,Pin=i==399});
+ Refresh();Assert(historyView.Items.Count==30&&matches.Count==400&&LastPage==13);
+ render("paged");Build();
+ for(int i=0;i<=13;i++){
+ Assert(pageIndex==i&&historyView.Items.Count<=30&&((ClipRow)historyView.Items[0]).Clip==history[30*i]);
+ MovePage(1);
+ }
+ Assert(pageIndex==13&&historyView.Items.Count==10);
+ search.Text="archive 399";Assert(pageIndex==0&&matches.Single()==history[399]&&pager.Visibility==Visibility.Collapsed);
+ search.Clear();pinnedOnly=true;Refresh();Assert(matches.Count==2&&matches.Last()==history[399]);
+ pinnedOnly=false;Refresh();
+ for(int i=0;i<12;i++){
+ OpenQuick(IntPtr.Zero);Assert(quick.Count==20&&rows.Count<=8);Wheel(-12000);
+ Assert(quick[quickStart+rows.Count-1]==history[19]);DismissQuick();
+ }
+ Assert(history.Count==400);
+ o.English=true;o.Light=true;Build();MovePage(1);
+ Assert(pageNumber.Text=="Page 2 of 14");render("mini-paged-en");
+ o.English=false;o.Light=false;Build();
+ for(int i=400;i<10000;i++)history.Add(new Entry{Time=DateTime.UtcNow.AddDays(-i),Kind=0,Title="archive "+i});
+ Refresh();Assert(LastPage==333&&Object.ReferenceEquals(matches,history)&&historyView.Items.Count==30);
+ OpenQuick(IntPtr.Zero);Assert(quick.Count==20&&quick[19]==history[19]);DismissQuick();
+ search.Text="archive 9999";Assert(matches.Single()==history.Last());search.Clear();
+ history.RemoveRange(45,9955);
  history.RemoveRange(4,41);var shell=Content;settings=true;Page();about=true;settings=false;Page();Assert(Content==shell);about=false;Page();
  Assert(Channel.StartsWith("https://t.me/")&&GitHub.EndsWith("MohsenNBI"));
  Assert(FontFamily.Source.Contains("Dastkhat")&&FontFamily.GetTypefaces().Count>=3);Assert(TrayLabels().Length==4&&TrayLabels()[2]=="بررسی به‌روزرسانی");TrayHost.CheckMenu(TrayLabels());
@@ -1245,7 +1333,7 @@ partial class Nava:Window {
  OpenQuick(IntPtr.Zero);Assert(quick[0].Id==chosen.Id);ReleaseQuick(-50000,-50000);
  }
  Assert(!File.ReadAllText(prefs).Contains("<Font>")&&!File.ReadAllText(prefs).Contains("<Size>"));o.Limit=1;Trim();Assert(history.Count==2);foreach(var c in history.ToArray())RemoveEntry(c);
- Opacity=0;ShowInTaskbar=false;ShowActivated=false;Show();Assert(IsVisible);Close();Assert(!IsVisible&&new WindowInteropHelper(this).Handle!=IntPtr.Zero);File.Delete(prefs);Directory.Delete(Dir);File.WriteAllText(log,"Window affinity main="+protection+" quick="+quickProtection+" verified="+verified+"\nPASS: quick menu recovery, stale open rejection, session/display/resume reset, independent tray dispatcher, native tray menus, anchored filters in both languages and themes, calendar selection, Persian and Gregorian dates, boundaries, multiple filters, privacy flags, legacy data, clipboard formats, duplicate, encrypted reload, pins, search, trim, UI, quick menu hit test, key derivation and tamper detection, legacy font ignored, fixed fonts and size, mixed RTL/LTR, thumbnail, stable hover, title bar colors, 45 list rows and scroll to end, 15 WAVs, custom WAV selection and reload, wheel and release to last entry, cancel, shell continuity, Dastkhat loaded, theme switch, contacts, close-to-tray, scrolled release to native edit, pinned first on reopen and reload");
+ Opacity=0;ShowInTaskbar=false;ShowActivated=false;Show();Assert(IsVisible);Close();Assert(!IsVisible&&new WindowInteropHelper(this).Handle!=IntPtr.Zero);File.Delete(prefs);Directory.Delete(Dir);File.WriteAllText(log,"Window affinity main="+protection+" quick="+quickProtection+" verified="+verified+"\nPASS: quick menu recovery, stale open rejection, session/display/resume reset, independent tray dispatcher, native tray menus, anchored filters in both languages and themes, calendar selection, Persian and Gregorian dates, boundaries, multiple filters, privacy flags, legacy data, clipboard formats, duplicate, encrypted reload, pins, search, trim, UI, quick menu hit test, key derivation and tamper detection, legacy font ignored, fixed fonts and size, mixed RTL/LTR, thumbnail, stable hover, title bar colors, 400 entries across 14 pages, 10000 item archive search and pins, 20-item square popup, background thumbnail, 15 WAVs, custom WAV selection and reload, wheel and release to last entry, cancel, shell continuity, Dastkhat loaded, theme switch, contacts, close-to-tray, scrolled release to native edit, pinned first on reopen and reload");
  }
  [STAThread] static int Main(string[] args){
 #if ICON_BUILD

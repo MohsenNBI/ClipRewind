@@ -8,7 +8,7 @@
 
 ClipRewind keeps your clipboard history on your PC. Hold the right mouse button to pick and paste an earlier copy. Available in Persian and English for **Windows 10 and 11 (x64)**.
 
-[Download ClipRewind 5.1 for Windows](https://github.com/MohsenNBI/ClipRewind/raw/main/downloads/ClipRewind-5.1.zip) · [SHA-256](downloads/SHA256SUMS) · [راهنمای فارسی](Guide.txt)
+[Download ClipRewind 5.2 for Windows](https://github.com/MohsenNBI/ClipRewind/raw/main/downloads/ClipRewind-5.2.zip) · [SHA-256](downloads/SHA256SUMS) · [راهنمای فارسی](Guide.txt)
 
 <div dir="rtl">
 
@@ -28,15 +28,17 @@ ClipRewind keeps your clipboard history on your PC. Hold the right mouse button 
 
 <div dir="rtl">
 
-برای لغو، دکمه را بیرون از منو رها کنید. برای تغییر زمان انتظار یا خاموش کردن این قابلیت، در **تنظیمات** گزینهٔ **نگه‌داشتن کلیک راست** را انتخاب کنید.
+این منو تا ۲۰ کپی اخیر را نشان می‌دهد. برای لغو، دکمه را بیرون از منو رها کنید. برای تغییر زمان انتظار یا خاموش کردن این قابلیت، در **تنظیمات** گزینهٔ **نگه‌داشتن کلیک راست** را انتخاب کنید.
 
 </div>
 
 **Quick paste**
 
-Click in the destination field, then hold the right mouse button for about half a second. Keep holding and scroll through your history. Release over the highlighted item to paste it, or outside the menu to cancel.
+Click in the destination field, then hold the right mouse button for about half a second. Keep holding and scroll through the 20 most recent clips. Release over the highlighted item to paste it, or outside the menu to cancel.
 
 ## شروع کار
+
+در نسخهٔ ۵٫۲ هر صفحه تا ۳۰ کپی را نشان می‌دهد. برای ورق زدن، «قدیمی‌تر» یا «جدیدتر» را بزنید. جست‌وجو در همهٔ صفحه‌ها انجام می‌شود.
 
 فایل فشرده را کامل استخراج کنید و **ClipRewind.exe** را اجرا کنید. اگر از نسخهٔ قبلی استفاده می‌کنید، ابتدا از منوی کنار ساعت «خروج» را بزنید. تاریخچه و تنظیمات قبلی همچنان در دسترس‌اند.
 
@@ -46,13 +48,13 @@ Click in the destination field, then hold the right mouse button for about half 
 
 ![انتخاب تاریخ در حالت شب](docs/fa-night-dates.png)
 
-## What's new in 5.1
+## Changes in 5.2
 
-اگر هنگام باز بودن منو، ویندوز رها شدن دکمه را به برنامه اطلاع ندهد، با نگه داشتن دوبارهٔ کلیک راست می‌توانید فهرست را باز کنید. برای ارتقا از نسخه‌های ۱٫۵ و ۵٫۰، روی آیکون برنامه کنار ساعت راست‌کلیک کنید و «بررسی به‌روزرسانی» و سپس «نصب آپدیت» را بزنید.
+- Quick Paste has square corners and shows up to 20 recent clips. Images load in the background.
+- Browse 30 clips per page. Search and filters still cover the full saved history.
+- The mouse listener periodically reconnects between gestures even when the pointer stays still.
 
-- Holding right-click again clears an interrupted gesture. A stale menu closes without pasting.
-- Quick Paste now reconnects to the mouse after sleep, session changes or missed mouse events.
-- Both 1.5 and 5.0 can update to 5.1 from the system tray.
+برای ارتقا از نسخه‌های ۱٫۵، ۵٫۰ یا ۵٫۱، روی آیکون برنامه کنار ساعت راست‌کلیک کنید و «بررسی به‌روزرسانی» و سپس «نصب آپدیت» را بزنید.
 
 ![Content filters in light mode](docs/en-day-types.png)
 
@@ -80,6 +82,6 @@ Tests use temporary history and synthetic clipboard data. To build and package a
 .\Source\release.ps1
 ~~~
 
-The release script places the ZIP beside the project directory. GitHub releases should use a matching tag and asset, for example **v5.1** and **ClipRewind-5.1.zip**.
+The release script places the ZIP beside the project directory. GitHub releases should use a matching tag and asset, for example **v5.2** and **ClipRewind-5.2.zip**.
 
 [Dastkhat](https://github.com/dastyar-io/dastkhat-font) font files are distributed under the [SIL Open Font License](Source/Fonts/OFL.txt).

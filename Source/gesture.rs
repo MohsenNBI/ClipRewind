@@ -66,6 +66,8 @@ static mut TIMER: usize = 0;
 static mut OPEN: bool = false;
 static mut GENERATION: u32 = 0;
 static mut LAST_INPUT: u64 = 0;
+static mut LAST_RENEWAL: u64 = 0;
+static mut HOLD_STARTED: u64 = 0;
 static mut PREVIOUS: Option<Point> = None;
 static mut ACTIVE_SINCE_POLL: bool = false;
 static mut BROKEN: bool = false;
@@ -127,8 +129,13 @@ unsafe extern "system" fn tick(_: H, _: u32, id: usize, _: u32) {
     if id == 0 || TIMER != id {
         return;
     }
+    // A recycled timer ID can still have a queued tick from a prior press.
+    let elapsed = GetTickCount64().saturating_sub(HOLD_STARTED);
+    if elapsed + 20 < MS.load(Relaxed) as u64 {
+        return;
+    }
     stop_timer();
-    if MS.load(Relaxed) == 0 || REPAIR.load(Acquire) {
+    if elapsed >= 4000 || MS.load(Relaxed) == 0 || REPAIR.load(Acquire) {
         return;
     }
     GENERATION = GENERATION.wrapping_add(1).max(1);
@@ -148,6 +155,7 @@ unsafe fn begin_hold(point: Point, delay: u32) -> bool {
     }
     START = point;
     TARGET = GetForegroundWindow();
+    HOLD_STARTED = GetTickCount64();
     TIMER = SetTimer(null_mut(), 0, delay, tick);
     TIMER != 0
 }
@@ -211,8 +219,14 @@ fn needs_repair(
     idle_ms: u64,
     changed: bool,
     holding: bool,
+    age_ms: u64,
 ) -> bool {
-    requested || missing || (idle_ms >= 1500 && changed) || (!holding && idle_ms >= 60000)
+    // Movement alone cannot prove that the right button still reaches us.
+    // Renew periodically between gestures, including on a stationary desktop.
+    requested
+        || missing
+        || (idle_ms >= 1500 && changed)
+        || (!holding && (idle_ms >= 10000 || age_ms >= 30000))
 }
 unsafe fn renew() {
     #[cfg(not(test))]
@@ -230,10 +244,11 @@ unsafe fn renew() {
     // Swap on the message-loop thread, never start a second listener.
     let previous = HANDLE;
     HANDLE = next;
-    if !previous.is_null() {
+    if !previous.is_null() && previous != next {
         UnhookWindowsHookEx(previous);
     }
     LAST_INPUT = GetTickCount64();
+    LAST_RENEWAL = LAST_INPUT;
     if BROKEN {
         post(RESTORED, 0, 0);
     }
@@ -277,7 +292,7 @@ unsafe fn check_listener(sample: Option<Point>) {
     }
     ACTIVE_SINCE_POLL = false;
     let idle = now.saturating_sub(LAST_INPUT);
-    if (OPEN && idle >= 60000) || (TIMER != 0 && idle >= 4000) {
+    if (OPEN && idle >= 60000) || (TIMER != 0 && now.saturating_sub(HOLD_STARTED) >= 4000) {
         dismiss();
     }
     if needs_repair(
@@ -286,6 +301,7 @@ unsafe fn check_listener(sample: Option<Point>) {
         idle,
         changed,
         OPEN || TIMER != 0,
+        now.saturating_sub(LAST_RENEWAL),
     ) {
         dismiss();
         renew();
@@ -384,6 +400,15 @@ fn recover_removed_windows_registration() {
             { BROKEN }
         );
         assert_ne!(UnhookWindowsHookEx(HANDLE), 0);
+        // Lost registration with no pointer sample, then sustained motion
+        // with no right-button callbacks. Neither case relies on idle for 60s.
+        LAST_INPUT = GetTickCount64().saturating_sub(25000);
+        check_listener(None);
+        assert_ne!(UnhookWindowsHookEx(HANDLE), 0);
+        LAST_INPUT = GetTickCount64();
+        LAST_RENEWAL = LAST_INPUT.saturating_sub(31000);
+        check_listener(None);
+        assert_ne!(UnhookWindowsHookEx(HANDLE), 0);
         // A session change must also recover without pointer motion.
         gesture_repair();
         check_listener(None);
@@ -421,12 +446,15 @@ fn threshold() {
 
 #[test]
 fn hook_recovery_policy() {
-    assert!(needs_repair(true, false, 0, false, true)); // unlock or resume
-    assert!(needs_repair(false, true, 0, false, false)); // failed install
-    assert!(needs_repair(false, false, 1800, true, false)); // motion without callbacks
-    assert!(needs_repair(false, false, 61000, false, false));
-    assert!(!needs_repair(false, false, 1200, true, true));
-    assert!(!needs_repair(false, false, 20000, false, true));
+    assert!(needs_repair(true, false, 0, false, true, 0)); // unlock or resume
+    assert!(needs_repair(false, true, 0, false, false, 0)); // failed install
+    assert!(needs_repair(false, false, 1800, true, false, 0)); // motion without callbacks
+    assert!(needs_repair(false, false, 61000, false, false, 0));
+    assert!(!needs_repair(false, false, 1200, true, true, 0));
+    assert!(!needs_repair(false, false, 20000, false, true, 61000));
+    assert!(needs_repair(false, false, 10000, false, false, 10000));
+    assert!(needs_repair(false, false, 50, false, false, 31000));
+    assert!(!needs_repair(false, false, 50, false, true, 31000));
 }
 
 #[test]
@@ -450,6 +478,12 @@ fn long_press_repeated_and_interrupted() {
             data: (-120i16 as u16 as u32) << 16,
             ..e
         };
+        assert_eq!(hook(0, 0x204, p), 1);
+        tick(null_mut(), 0, TIMER, 0);
+        assert!(!OPEN && TIMER != 0);
+        HOLD_STARTED = GetTickCount64().saturating_sub(5000);
+        tick(null_mut(), 0, TIMER, 0);
+        assert!(!OPEN && TIMER == 0);
         for i in 0..2000 {
             assert_eq!(hook(0, 0x204, p), 1);
             assert!(TIMER != 0 && !OPEN);
@@ -458,6 +492,7 @@ fn long_press_repeated_and_interrupted() {
                 assert_eq!(hook(0, 0x204, p), 1);
                 assert!(TIMER != 0 && !OPEN);
             }
+            HOLD_STARTED = GetTickCount64().saturating_sub(500);
             tick(null_mut(), 0, TIMER, 0);
             let id = GENERATION;
             assert!(OPEN && TIMER == 0 && gesture_active(id) == 1);
@@ -466,6 +501,7 @@ fn long_press_repeated_and_interrupted() {
                 // New DOWN must recover even when the previous UP never arrived.
                 assert_eq!(hook(0, 0x204, p), 1);
                 assert!(!OPEN && TIMER != 0 && gesture_active(id) == 0);
+                HOLD_STARTED = GetTickCount64().saturating_sub(500);
                 tick(null_mut(), 0, TIMER, 0);
                 assert!(OPEN && gesture_active(id) == 0);
             }
@@ -474,6 +510,7 @@ fn long_press_repeated_and_interrupted() {
         }
         assert_eq!(hook(0, 0x204, p), 1);
         gesture_repair();
+        HOLD_STARTED = GetTickCount64().saturating_sub(500);
         tick(null_mut(), 0, TIMER, 0);
         assert!(!OPEN && TIMER == 0);
         configure(0);

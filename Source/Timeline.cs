@@ -80,25 +80,68 @@ partial class Nava {
  }
  sealed class DayGroup { public DateTime Day;public int Count; }
  sealed class ClipRow { public Entry Clip;public DayGroup Heading; }
+ const int PageSize=30;
+ int pageIndex;
+ StackPanel pager;
+ Button newer,older;
+ TextBlock pageNumber;
+ void AddPager(DockPanel main){
+ pager=Row();pager.HorizontalAlignment=HorizontalAlignment.Center;pager.Margin=new Thickness(0,8,0,0);
+ newer=Btn(L("جدیدتر","Newer"),()=>MovePage(-1),"#1B1924",accent);
+ older=Btn(L("قدیمی‌تر","Older"),()=>MovePage(1),"#1B1924",accent);
+ pageNumber=T("",13,muted,true);pageNumber.TextAlignment=TextAlignment.Center;
+ pageNumber.Margin=new Thickness(15,0,15,0);
+ foreach(var b in new[]{newer,older}){b.Padding=new Thickness(13,4,13,4);b.FontSize=13;}
+ pager.Children.Add(newer);pager.Children.Add(pageNumber);pager.Children.Add(older);
+ Attach(main,pager,Dock.Bottom);
+ }
+ int LastPage{get{return Math.Max(0,(matches.Count-1)/PageSize);}}
+ void UpdatePager(){
+ pager.Visibility=LastPage==0?Visibility.Collapsed:Visibility.Visible;
+ newer.IsEnabled=pageIndex>0;older.IsEnabled=pageIndex<LastPage;
+ newer.Opacity=newer.IsEnabled?1:.4;older.Opacity=older.IsEnabled?1:.4;
+ pageNumber.Text=L("صفحهٔ ","Page ")+Num(pageIndex+1)+L(" از "," of ")+Num(LastPage+1);
+ }
+ void MovePage(int delta){
+ if(pageIndex+delta<0||pageIndex+delta>LastPage)return;
+ ClearPreview();pageIndex+=delta;
+ historyView.ItemsSource=PageRows();UpdatePager();
+ var sv=FindScroll(historyView);if(sv!=null)sv.ScrollToTop();
+ }
  List<ClipRow> MakeTimeline(DateTime today,string text){
  groupToday=today;
  DateTime start,end;Bounds(today,out start,out end);
  var words=Fold(text).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
- var list=new List<ClipRow>();matches=new List<Entry>();
- DayGroup current=null;
- // Insertion, promotion and reload keep history in descending UTC order.
+ // No filter: index the ordered history directly, without copying the archive.
+ if(filter==-1&&!pinnedOnly&&period==Period.All&&words.Length==0)matches=history;
+ else{
+ matches=new List<Entry>();
  foreach(var entry in history){
  if(!Fits(entry,filter)||(pinnedOnly&&!entry.Pin))continue;
+ if(period!=Period.All){
  var date=entry.Time.ToLocalTime().Date;
  if(date<start||date>end)continue;
+ }
  if(words.Length>0){
- string title=Fold(entry.Title);
+ string title=entry.SearchTitle??(entry.SearchTitle=Fold(entry.Title));
  bool include=true;foreach(var word in words)if(title.IndexOf(word,StringComparison.OrdinalIgnoreCase)<0){include=false;break;}
  if(!include)continue;
  }
+ matches.Add(entry);
+ }
+ }
+ pageIndex=Math.Min(pageIndex,LastPage);
+ return PageRows();
+ }
+ List<ClipRow> PageRows(){
+ var list=new List<ClipRow>(PageSize);
+ DayGroup current=null;
+ int stop=Math.Min(matches.Count,(pageIndex+1)*PageSize);
+ for(int i=pageIndex*PageSize;i<stop;i++){
+ var entry=matches[i];var date=entry.Time.ToLocalTime().Date;
  var row=new ClipRow{Clip=entry};
  if(current==null||current.Day!=date){current=new DayGroup{Day=date};row.Heading=current;}
- current.Count++;list.Add(row);matches.Add(entry);
+ current.Count++;list.Add(row);
  }
  return list;
  }

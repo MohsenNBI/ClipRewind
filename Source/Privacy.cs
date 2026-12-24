@@ -89,7 +89,7 @@ partial class Nava {
  }
  readonly DispatcherTimer searchDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(155)};
  void PrivacyInit(){
- searchDelay.Tick+=delegate{searchDelay.Stop();if(!settings&&!about)Refresh();};
+ searchDelay.Tick+=delegate{searchDelay.Stop();if(!settings&&!about)Refresh(false,false);};
  previewDelay.Tick+=PreviewTick;Deactivated+=delegate{ClearPreview();};
  IsVisibleChanged+=delegate{if(!IsVisible)ClearPreview();};
  rollover.Tick+=delegate{if(IsVisible&&!settings&&!about&&DateTime.Today!=groupToday)Refresh(true);};
